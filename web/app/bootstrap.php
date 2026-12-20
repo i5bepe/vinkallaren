@@ -36,7 +36,7 @@ function config(): array
 {
     static $c;
     if ($c === null) {
-        $file = __DIR__ . '/config.php';
+        $file = getenv('VIN_CONFIG') ?: __DIR__ . '/config.php'; // VIN_CONFIG: annan fil, för test
         if (!is_file($file)) {
             http_response_code(500);
             exit('Saknar web/app/config.php. Kopiera config.example.php och fyll i.');

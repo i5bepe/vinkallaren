@@ -25,6 +25,7 @@ if (!$wines) {
 }
 
 $in = $out = $saved = 0;
+$cost = 0.0;
 foreach (array_chunk($wines, 8) as $n => $chunk) {
     try {
         $r = ai_enrich($chunk);
@@ -35,7 +36,9 @@ foreach (array_chunk($wines, 8) as $n => $chunk) {
     $in += $r['in'];
     $out += $r['out'];
     $saved += $r['saved'];
+    $cost += $r['cost'];
     echo "Omgång " . ($n + 1) . ": {$r['saved']} av " . count($chunk) . " viner\n";
 }
-echo "Klart: $saved av " . count($wines) . " profiler sparade. Tokens: $in in, $out ut.\n";
+echo "Klart: $saved av " . count($wines) . " profiler sparade med " . ai_model() . ". Tokens: $in in, $out ut."
+    . ($cost > 0 ? sprintf(' Kostnad: %.3f USD.', $cost) : '') . "\n";
 exit($saved === count($wines) ? 0 : 1);

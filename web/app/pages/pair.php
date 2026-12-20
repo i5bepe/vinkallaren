@@ -11,7 +11,7 @@ page_header('Middag', 'pair');
 ?>
 <h1>Vad blir det till middag?</h1>
 <?php if (!ai_enabled()): ?>
-  <p class="error">AI-funktionerna är avstängda. Lägg in <code>anthropic_key</code> i config.php.</p>
+  <p class="error">AI-funktionerna är avstängda. Lägg in <code>requesty_key</code> i config.php.</p>
 <?php else: ?>
 <form method="post" class="card form" id="pair-form">
   <?= csrf_field() ?>

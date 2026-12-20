@@ -19,19 +19,13 @@ php -r '
   $bad = [];
   if (($c["password_hash"] ?? "") === "") $bad[] = "password_hash är tomt (kör php bin/hash-password.php)";
   if (str_contains($c["db_dsn"] ?? "", "127.0.0.1")) $bad[] = "db_dsn pekar på den lokala databasen";
-  if (($c["anthropic_key"] ?? "") === "") fwrite(STDERR, "Obs: anthropic_key är tomt, AI-funktionerna blir avstängda.\n");
+  if (($c["requesty_key"] ?? "") === "") fwrite(STDERR, "Obs: requesty_key är tomt, AI-funktionerna blir avstängda.\n");
   if ($bad) { fwrite(STDERR, "config.prod.php: " . implode("; ", $bad) . "\n"); exit(1); }
 ' "$prod"
-
-if [[ ! -f web/app/vendor/autoload.php ]]; then
-  echo "Saknar web/app/vendor. Kör: (cd web/app && composer install --no-dev)" >&2
-  exit 1
-fi
 
 rm -rf dist/vinkallaren dist/vinkallaren.zip
 mkdir -p dist/vinkallaren
 rsync -a --exclude 'app/config.php' --exclude 'app/config.prod.php' --exclude '*:Zone.Identifier' \
-  --exclude 'vendor/*/*/tests' --exclude 'vendor/*/*/examples' --exclude 'vendor/*/*/.github' \
   web/ dist/vinkallaren/
 cp "$prod" dist/vinkallaren/app/config.php
 (cd dist && zip -qr vinkallaren.zip vinkallaren)

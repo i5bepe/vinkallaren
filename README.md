@@ -6,8 +6,7 @@ Enkel vinkällarapp i PHP + MySQL/MariaDB, tänkt att köras hos one.com.
 
 ```bash
 docker compose up -d                          # MariaDB på 127.0.0.1:3307, skapar tabellerna
-cp web/app/config.example.php web/app/config.php   # lägg in anthropic_key för AI-funktionerna
-(cd web/app && composer install)              # Anthropics PHP-SDK hamnar i web/app/vendor
+cp web/app/config.example.php web/app/config.php   # lägg in requesty_key för AI-funktionerna
 php bin/import.php "csv/My Cellar.csv"        # CellarTracker-export
 php bin/enrich.php                            # AI-profiler för viner som saknar en
 php -S 127.0.0.1:8080 -t web                  # öppna http://127.0.0.1:8080
@@ -19,11 +18,23 @@ Importen kan köras om. Viner som redan finns får uppdaterade uppgifter, men de
 
 - `web/` – det som laddas upp till webbhotellet. `web/app/` är spärrad med `.htaccess`.
 - `sql/schema.sql` – tabellerna, alla med prefixet `vin_` (`vin_wines`, och `vin_bottles` med en rad per flaska).
-- `bin/` – kommandoradsverktyg: import, AI-profiler och lösenordshash.
+- `bin/` – kommandoradsverktyg: import, AI-profiler, modellista, lösenordshash, bygge och uppladdning.
 
 ## AI
 
-All AI-kod ligger i `web/app/ai.php` och använder Claude via Anthropics PHP-SDK.
+All AI-kod ligger i `web/app/ai.php` och anropar [Requesty](https://requesty.ai), en gateway med
+OpenAI-kompatibelt API, med vanlig curl. Inga externa PHP-bibliotek behövs.
+
+Inställningarna står i `config.php`:
+
+- `requesty_key` – API-nyckeln. Tom nyckel stänger av AI-funktionerna.
+- `ai_model` – modellen, skriven som hos Requesty, t.ex. `anthropic/claude-opus-5-5` eller
+  `openai/gpt-4o-mini`. `php bin/models.php` listar modeller med pris, `php bin/models.php claude` filtrerar.
+- `ai_effort` (valfritt) – hur mycket modellen ska resonera: `low`, `medium` eller `high`.
+- `ai_base_url` (valfritt) – `https://router.eu.requesty.ai/v1` för behandling inom EU.
+
+Appen ber om svar enligt ett JSON-schema. Om modellen inte stöder det görs ett nytt försök med vanligt
+JSON-läge. Byte av modell påverkar bara nya anrop; sparade profiler görs om med `php bin/enrich.php --all`.
 
 - **Vinprofil** – stil, fyllighet/strävhet/syra/sötma, servering och matförslag. Skapas en gång per vin
   och sparas i `vin_wine_ai`. `php bin/enrich.php` tar alla som saknas, knappen på vinsidan tar ett vin.
@@ -35,15 +46,14 @@ Appen fungerar i webbroten eller i en undermapp, t.ex. `https://www.exempel.se/v
 
 1. **Databas.** Skapa en databas i one.coms kontrollpanel (PHP- och databasinställningar) och välj PHP 8.1 eller nyare.
 2. **Appens inställningar.** Kopiera `web/app/config.example.php` till `web/app/config.prod.php` och fyll i
-   databasens värd, namn, användare och lösenord, `anthropic_key` och en `password_hash`
+   databasens värd, namn, användare och lösenord, `requesty_key`, `ai_model` och en `password_hash`
    (skapas med `php bin/hash-password.php`).
 3. **SFTP-uppgifter.** Kopiera `deploy.conf.example` till `deploy.conf` och fyll i uppgifterna från
    kontrollpanelen (SSH & SFTP Administration).
 4. **Data.** Kör `bin/build.sh` och importera `dist/database.sql` i phpMyAdmin. Filen innehåller viner,
    flaskor, historik och AI-profiler från den lokala databasen. Gör det bara första gången: importen
    ersätter appens tabeller (de som börjar på `vin_`). Andra tabeller i databasen rörs inte.
-5. **Filer.** Kör `bin/deploy.sh --all`. Senare uppdateringar går med `bin/deploy.sh`, som bara skickar
-   appens egna filer.
+5. **Filer.** Kör `bin/deploy.sh`. Samma kommando används för senare uppdateringar.
 
 `config.prod.php`, `deploy.conf` och `dist/` checkas aldrig in.
 

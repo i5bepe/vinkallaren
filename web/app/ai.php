@@ -1,14 +1,12 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/vendor/autoload.php';
+// AI via Requesty (https://requesty.ai), en gateway med OpenAI-kompatibelt API.
+// Modellen väljs med ai_model i config.php, t.ex. "anthropic/claude-opus-5-5"
+// eller "openai/gpt-4o-mini". Lista: php bin/models.php
 
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIConnectionException;
-use Anthropic\Core\Exceptions\APIStatusException;
-use GuzzleHttp\Client as GuzzleClient;
-
-const AI_MODEL = 'claude-opus-5-5';
+const AI_DEFAULT_MODEL = 'anthropic/claude-opus-5-5';
+const AI_DEFAULT_URL = 'https://router.requesty.ai/v1';
 
 class AiException extends RuntimeException
 {
@@ -16,74 +14,114 @@ class AiException extends RuntimeException
 
 function ai_enabled(): bool
 {
-    return (config()['anthropic_key'] ?? '') !== '';
+    return (config()['requesty_key'] ?? '') !== '';
 }
 
-function ai_client(): Client
+function ai_model(): string
 {
-    static $client;
-    return $client ??= new Client(
-        apiKey: config()['anthropic_key'],
-        requestOptions: ['transporter' => new GuzzleClient(['timeout' => 110.0, 'connect_timeout' => 10.0])],
-    );
+    $m = trim((string)(config()['ai_model'] ?? ''));
+    return $m !== '' ? $m : AI_DEFAULT_MODEL;
+}
+
+/** Ett POST-anrop till chat/completions. Returnerar [statuskod, avkodad JSON eller null]. */
+function ai_post(array $body): array
+{
+    $url = rtrim((string)(config()['ai_base_url'] ?? '') ?: AI_DEFAULT_URL, '/') . '/chat/completions';
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . config()['requesty_key'],
+            'Content-Type: application/json',
+        ],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT        => 110,
+    ]);
+    $raw = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($raw === false) {
+        error_log('Vinkällaren AI: ' . $err);
+        throw new AiException('Kunde inte nå AI-tjänsten. Försök igen.');
+    }
+    $json = json_decode((string)$raw, true);
+    return [$status, is_array($json) ? $json : null];
 }
 
 /**
  * Ett anrop som svarar med JSON enligt $schema. Kastar AiException med ett
  * svenskt felmeddelande som går att visa för användaren.
  *
- * @param list<array<string,mixed>> $system
- * @param string|list<array<string,mixed>> $user text, eller innehållsblock (t.ex. bild + text)
- * @return array{data: array<string,mixed>, in: int, out: int}
+ * @param string|list<array<string,mixed>> $user text, eller innehållsdelar (t.ex. bild + text)
+ * @return array{data: array<string,mixed>, in: int, out: int, cost: float}
  */
-function ai_json(array $system, string|array $user, array $schema, string $effort = 'medium', int $maxTokens = 16000): array
+function ai_json(string $system, string|array $user, string $name, array $schema, int $maxTokens = 16000): array
 {
     if (!ai_enabled()) {
-        throw new AiException('Ingen AI-nyckel är konfigurerad (anthropic_key i config.php).');
+        throw new AiException('Ingen AI-nyckel är konfigurerad (requesty_key i config.php).');
     }
     @set_time_limit(150);
-    try {
-        $msg = ai_client()->beta->messages->create(
-            model: AI_MODEL,
-            maxTokens: $maxTokens,
-            system: $system,
-            messages: [['role' => 'user', 'content' => $user]],
-            outputConfig: [
-                'effort' => $effort,
-                'format' => ['type' => 'json_schema', 'schema' => $schema],
-            ],
-            // Om modellen avböjer av policyskäl försöker servern med en reservmodell.
-            fallbacks: 'default',
-            betas: ['server-side-fallback-2026-07-01'],
-        );
-    } catch (APIStatusException $e) {
-        $type = method_exists($e, 'getType') ? (string)$e->getType() : '';
-        throw new AiException(match ($type) {
-            'authentication_error', 'permission_error' => 'AI-nyckeln godkändes inte. Kontrollera anthropic_key i config.php.',
-            'rate_limit_error', 'overloaded_error'     => 'AI-tjänsten är upptagen just nu. Försök igen om en stund.',
-            default                                    => 'AI-tjänsten svarade med ett fel' . ($type ? " ($type)." : '.'),
-        }, 0, $e);
-    } catch (APIConnectionException $e) {
-        throw new AiException('Kunde inte nå AI-tjänsten. Försök igen.', 0, $e);
+    $body = [
+        'model'      => ai_model(),
+        'max_tokens' => $maxTokens,
+        'messages'   => [
+            ['role' => 'system', 'content' => $system],
+            ['role' => 'user', 'content' => $user],
+        ],
+        'response_format' => [
+            'type' => 'json_schema',
+            'json_schema' => ['name' => $name, 'strict' => true, 'schema' => $schema],
+        ],
+    ];
+    $effort = trim((string)(config()['ai_effort'] ?? ''));
+    if ($effort !== '') {
+        $body['reasoning_effort'] = $effort;
     }
 
-    if ($msg->stopReason === 'refusal') {
-        throw new AiException('AI-tjänsten avböjde frågan.');
+    [$status, $json] = ai_post($body);
+    if ($status === 400) {
+        // Modellen stöder kanske inte JSON-schema: försök med vanligt JSON-läge och schemat i texten.
+        error_log('Vinkällaren AI: 400 med json_schema (' . ($json['error']['message'] ?? '') . '), provar json_object');
+        $body['response_format'] = ['type' => 'json_object'];
+        $body['messages'][0]['content'] = $system . "\n\nSvara med enbart ett JSON-objekt som följer detta JSON-schema:\n"
+            . json_encode($schema, JSON_UNESCAPED_UNICODE);
+        [$status, $json] = ai_post($body);
     }
-    if ($msg->stopReason === 'max_tokens') {
+    if ($status !== 200 || $json === null) {
+        error_log("Vinkällaren AI: HTTP $status " . ($json['error']['message'] ?? ''));
+        throw new AiException(match (true) {
+            $status === 401, $status === 403 => 'AI-nyckeln godkändes inte, eller så får den inte använda modellen ' . ai_model() . '.',
+            $status === 402 => 'Saldot hos AI-tjänsten är slut.',
+            $status === 404 => 'AI-modellen ' . ai_model() . ' finns inte. Kontrollera ai_model i config.php.',
+            $status === 429 => 'AI-tjänsten är upptagen just nu. Försök igen om en stund.',
+            default         => "AI-tjänsten svarade med ett fel ($status).",
+        });
+    }
+
+    $choice = $json['choices'][0] ?? [];
+    if (($choice['finish_reason'] ?? '') === 'length') {
         throw new AiException('AI-svaret blev för långt och klipptes av.');
     }
-    $text = '';
-    foreach ($msg->content as $block) {
-        if ($block->type === 'text') {
-            $text .= $block->text;
-        }
+    $text = $choice['message']['content'] ?? '';
+    if (is_array($text)) { // vissa modeller svarar med innehållsdelar
+        $text = implode('', array_map(fn($part) => is_array($part) ? (string)($part['text'] ?? '') : (string)$part, $text));
     }
-    $data = json_decode($text, true);
+    // Tål kodstaket runt svaret.
+    $text = preg_replace('/^\s*```(?:json)?\s*|\s*```\s*$/', '', (string)$text);
+    $data = json_decode((string)$text, true);
     if (!is_array($data)) {
         throw new AiException('AI-svaret gick inte att tolka.');
     }
-    return ['data' => $data, 'in' => (int)$msg->usage->inputTokens, 'out' => (int)$msg->usage->outputTokens];
+    $usage = $json['usage'] ?? [];
+    return [
+        'data' => $data,
+        'in'   => (int)($usage['prompt_tokens'] ?? 0),
+        'out'  => (int)($usage['completion_tokens'] ?? 0),
+        'cost' => (float)($usage['cost'] ?? 0),
+    ];
 }
 
 // ---------------------------------------------------------------- Vinprofil
@@ -116,7 +154,7 @@ TXT;
 
 function profile_schema(): array
 {
-    $level = ['type' => 'integer', 'enum' => [1, 2, 3, 4, 5]];
+    $level = ['type' => 'integer', 'description' => 'Heltal 1–5'];
     return [
         'type' => 'object',
         'properties' => [
@@ -171,18 +209,19 @@ function wine_facts(array $w): array
  * Hämtar och sparar profiler för de givna vinerna (helst högst tio åt gången).
  *
  * @param list<array<string,mixed>> $wines rader ur wines
- * @return array{saved: int, in: int, out: int}
+ * @return array{saved: int, in: int, out: int, cost: float}
  */
 function ai_enrich(array $wines): array
 {
     if (!$wines) {
-        return ['saved' => 0, 'in' => 0, 'out' => 0];
+        return ['saved' => 0, 'in' => 0, 'out' => 0, 'cost' => 0.0];
     }
     $facts = array_map('wine_facts', $wines);
     $res = ai_json(
-        [['type' => 'text', 'text' => PROFILE_SYSTEM]],
+        PROFILE_SYSTEM,
         "Ge en profil för vart och ett av dessa viner:\n\n"
             . json_encode($facts, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
+        'vinprofiler',
         profile_schema(),
     );
     $valid = array_flip(array_map(fn($w) => (int)$w['id'], $wines));
@@ -193,12 +232,16 @@ function ai_enrich(array $wines): array
             continue;
         }
         unset($p['id']);
+        foreach (['body', 'tannin', 'acidity', 'sweetness'] as $k) {
+            $p[$k] = max(1, min(5, (int)($p[$k] ?? 1)));
+        }
+        $p['pairings'] = array_values(array_filter(array_map('strval', (array)($p['pairings'] ?? []))));
         q('REPLACE INTO vin_wine_ai (wine_id, profile, model) VALUES (?, ?, ?)', [
-            $id, json_encode($p, JSON_UNESCAPED_UNICODE), AI_MODEL,
+            $id, json_encode($p, JSON_UNESCAPED_UNICODE), mb_substr(ai_model(), 0, 60),
         ]);
         $saved++;
     }
-    return ['saved' => $saved, 'in' => $res['in'], 'out' => $res['out']];
+    return ['saved' => $saved, 'in' => $res['in'], 'out' => $res['out'], 'cost' => $res['cost']];
 }
 
 function wine_profile(int $wineId): ?array
@@ -306,18 +349,11 @@ function ai_pair(string $dish): int
         throw new AiException('Källaren är tom, det finns inget att välja bland.');
     }
     $res = ai_json(
-        [
-            ['type' => 'text', 'text' => PAIR_SYSTEM],
-            [
-                'type' => 'text',
-                'text' => "Källaren just nu (år " . date('Y') . "):\n"
-                    . json_encode($cellar, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
-                'cacheControl' => ['type' => 'ephemeral'],
-            ],
-        ],
+        PAIR_SYSTEM . "\n\nKällaren just nu (år " . date('Y') . "):\n"
+            . json_encode($cellar, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT),
         "Vad ska jag dricka till det här?\n\n" . $dish,
+        'vinforslag',
         pair_schema(),
-        'low',
     );
     $valid = array_flip(array_column($cellar, 'id'));
     $picks = [];

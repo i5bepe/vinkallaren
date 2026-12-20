@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Bygger appen och laddar upp den till one.com över SFTP.
-#   bin/deploy.sh          bara appens egna filer (snabbt, det vanliga)
-#   bin/deploy.sh --all    allt inklusive vendor-biblioteken (första gången,
-#                          och när composer-paketen har ändrats)
+#   bin/deploy.sh
 # Databasen laddas inte upp härifrån, se README.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,21 +24,7 @@ trap 'rm -f "$batch" "$askpass"' EXIT
   echo "-mkdir $SFTP_PATH"
   echo "cd $SFTP_PATH"
   echo "lcd dist/vinkallaren"
-  if [[ ${1:-} == --all ]]; then
-    echo "put -r ."
-  else
-    echo "put index.php"
-    echo "put .htaccess"
-    echo "put manifest.webmanifest"
-    echo "-mkdir assets"
-    echo "put -r assets"
-    echo "-mkdir app"
-    echo "put app/.htaccess app/"
-    echo "put app/*.php app/"
-    echo "put app/composer.* app/"
-    echo "-mkdir app/pages"
-    echo "put -r app/pages app/"
-  fi
+  echo "put -r ."
 } > "$batch"
 
 opts=(-P "${SFTP_PORT:-22}" -o StrictHostKeyChecking=accept-new)
