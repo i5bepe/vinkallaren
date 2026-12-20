@@ -2,6 +2,9 @@
 declare(strict_types=1);
 
 const SESSION_DAYS = 30;
+const LOGIN_MAX_FAILS = 8;      // per adress
+const LOGIN_MAX_FAILS_ALL = 60; // totalt, mot utspridda gissningar
+const LOGIN_WINDOW_MIN = 15;
 
 function start_session(): void
 {
@@ -45,15 +48,35 @@ function is_logged_in(): bool
     return !empty($_SESSION['auth']);
 }
 
-function try_login(string $password): bool
+function client_hash(): string
 {
+    return hash('sha256', $_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+/** För många misslyckade försök den senaste kvarten? */
+function login_blocked(): bool
+{
+    $since = 'at > NOW() - INTERVAL ' . LOGIN_WINDOW_MIN . ' MINUTE';
+    $mine = (int)q("SELECT COUNT(*) FROM vin_login_fails WHERE client = ? AND $since", [client_hash()])->fetchColumn();
+    $all = (int)q("SELECT COUNT(*) FROM vin_login_fails WHERE $since")->fetchColumn();
+    return $mine >= LOGIN_MAX_FAILS || $all >= LOGIN_MAX_FAILS_ALL;
+}
+
+/** Returnerar null vid lyckad inloggning, annars ett felmeddelande. */
+function try_login(string $password): ?string
+{
+    if (login_blocked()) {
+        return 'För många försök. Vänta ' . LOGIN_WINDOW_MIN . ' minuter och försök igen.';
+    }
     if (password_verify($password, config()['password_hash'])) {
         session_regenerate_id(true);
         $_SESSION['auth'] = true;
-        return true;
+        return null;
     }
-    sleep(2); // bromsa gissningar
-    return false;
+    q('INSERT INTO vin_login_fails (client) VALUES (?)', [client_hash()]);
+    q('DELETE FROM vin_login_fails WHERE at < NOW() - INTERVAL 1 DAY');
+    sleep(1);
+    return 'Fel lösenord.';
 }
 
 function csrf_field(): string

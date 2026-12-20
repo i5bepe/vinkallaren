@@ -1,7 +1,8 @@
 -- Vinkällaren: databasschema (MySQL / MariaDB)
+-- Alla tabeller har prefixet vin_ eftersom databasen delas med andra program.
 -- Kör en gång, t.ex. via phpMyAdmin hos one.com.
 
-CREATE TABLE IF NOT EXISTS wines (
+CREATE TABLE IF NOT EXISTS vin_wines (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   ct_id           INT UNSIGNED NULL UNIQUE,          -- CellarTracker iWine, för omimport
   name            VARCHAR(255) NOT NULL,
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS wines (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
 
 -- En rad per fysisk flaska. I källaren = consumed_on IS NULL.
-CREATE TABLE IF NOT EXISTS bottles (
+CREATE TABLE IF NOT EXISTS vin_bottles (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   wine_id     INT UNSIGNED NOT NULL,
   location    VARCHAR(100) NULL,                     -- fritext: ställ / hylla / låda
@@ -37,23 +38,31 @@ CREATE TABLE IF NOT EXISTS bottles (
   consumed_on DATE NULL,
   rating      TINYINT UNSIGNED NULL,                 -- 1–5
   note        TEXT NULL,
-  CONSTRAINT fk_bottles_wine FOREIGN KEY (wine_id) REFERENCES wines(id) ON DELETE CASCADE,
+  CONSTRAINT vin_fk_bottles_wine FOREIGN KEY (wine_id) REFERENCES vin_wines(id) ON DELETE CASCADE,
   INDEX idx_bottles_wine (wine_id, consumed_on)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
 
 -- AI-genererad vinprofil (stil, struktur, servering, matförslag) som JSON.
-CREATE TABLE IF NOT EXISTS wine_ai (
+CREATE TABLE IF NOT EXISTS vin_wine_ai (
   wine_id    INT UNSIGNED PRIMARY KEY,
   profile    TEXT NOT NULL,
   model      VARCHAR(60) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_wine_ai_wine FOREIGN KEY (wine_id) REFERENCES wines(id) ON DELETE CASCADE
+  CONSTRAINT vin_fk_wine_ai_wine FOREIGN KEY (wine_id) REFERENCES vin_wines(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
 
 -- Frågor om vin till maten, med AI-svaret som JSON.
-CREATE TABLE IF NOT EXISTS pairings (
+CREATE TABLE IF NOT EXISTS vin_pairings (
   id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   dish       TEXT NOT NULL,
   result     TEXT NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
+
+-- Misslyckade inloggningar, för att bromsa lösenordsgissning. client = SHA-256 av IP-adressen.
+CREATE TABLE IF NOT EXISTS vin_login_fails (
+  id     INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  client CHAR(64) NOT NULL,
+  at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_fails (at, client)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;

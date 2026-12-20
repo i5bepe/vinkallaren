@@ -1,0 +1,11 @@
+# Kopiera till deploy.conf (checkas aldrig in) och fyll i uppgifterna från
+# one.com: Kontrollpanelen -> SSH & SFTP Administration.
+SFTP_HOST='ssh.exempel.se'
+SFTP_PORT=22
+SFTP_USER='exempel.se'
+# Lösenordet inom enkla citattecken. Lämna tomt om du loggar in med SSH-nyckel.
+SFTP_PASS=''
+# Mappen på servern där appen ska ligga, räknat från mappen man hamnar i vid
+# inloggning. Hos one.com ligger webbroten i webroots/www, så en mapp "vin"
+# där ger https://www.exempel.se/vin/
+SFTP_PATH='webroots/www/vin'

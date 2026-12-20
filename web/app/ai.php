@@ -193,7 +193,7 @@ function ai_enrich(array $wines): array
             continue;
         }
         unset($p['id']);
-        q('REPLACE INTO wine_ai (wine_id, profile, model) VALUES (?, ?, ?)', [
+        q('REPLACE INTO vin_wine_ai (wine_id, profile, model) VALUES (?, ?, ?)', [
             $id, json_encode($p, JSON_UNESCAPED_UNICODE), AI_MODEL,
         ]);
         $saved++;
@@ -203,7 +203,7 @@ function ai_enrich(array $wines): array
 
 function wine_profile(int $wineId): ?array
 {
-    $json = q('SELECT profile FROM wine_ai WHERE wine_id = ?', [$wineId])->fetchColumn();
+    $json = q('SELECT profile FROM vin_wine_ai WHERE wine_id = ?', [$wineId])->fetchColumn();
     $p = $json ? json_decode((string)$json, true) : null;
     return is_array($p) ? $p : null;
 }
@@ -266,9 +266,9 @@ function cellar_for_ai(): array
 {
     $rows = q("
         SELECT w.*, COUNT(b.id) AS qty, a.profile
-        FROM wines w
-        JOIN bottles b ON b.wine_id = w.id AND b.consumed_on IS NULL
-        LEFT JOIN wine_ai a ON a.wine_id = w.id
+        FROM vin_wines w
+        JOIN vin_bottles b ON b.wine_id = w.id AND b.consumed_on IS NULL
+        LEFT JOIN vin_wine_ai a ON a.wine_id = w.id
         GROUP BY w.id
         ORDER BY w.id
     ")->fetchAll();
@@ -330,7 +330,7 @@ function ai_pair(string $dish): int
     if (!$picks) {
         throw new AiException('AI-svaret innehöll inga viner från källaren. Försök igen.');
     }
-    q('INSERT INTO pairings (dish, result) VALUES (?, ?)', [
+    q('INSERT INTO vin_pairings (dish, result) VALUES (?, ?)', [
         $dish,
         json_encode(['summary' => (string)($res['data']['summary'] ?? ''), 'picks' => array_values($picks)],
             JSON_UNESCAPED_UNICODE),

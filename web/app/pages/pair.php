@@ -1,7 +1,7 @@
 <?php
 $id = (int)($_GET['id'] ?? 0);
-$current = $id ? q('SELECT * FROM pairings WHERE id = ?', [$id])->fetch() : null;
-$recent = q('SELECT id, dish, created_at FROM pairings ORDER BY id DESC LIMIT 8')->fetchAll();
+$current = $id ? q('SELECT * FROM vin_pairings WHERE id = ?', [$id])->fetch() : null;
+$recent = q('SELECT id, dish, created_at FROM vin_pairings ORDER BY id DESC LIMIT 8')->fetchAll();
 $draft = $_SESSION['pair_draft'] ?? '';
 unset($_SESSION['pair_draft']);
 
@@ -51,8 +51,8 @@ page_header('Middag', 'pair');
     if ($ids) {
         $marks = implode(',', array_fill(0, count($ids), '?'));
         foreach (q("
-            SELECT w.*, (SELECT a.profile FROM wine_ai a WHERE a.wine_id = w.id) AS profile, (SELECT COUNT(*) FROM bottles b WHERE b.wine_id = w.id AND b.consumed_on IS NULL) AS qty
-            FROM wines w WHERE w.id IN ($marks)", $ids)->fetchAll() as $w) {
+            SELECT w.*, (SELECT a.profile FROM vin_wine_ai a WHERE a.wine_id = w.id) AS profile, (SELECT COUNT(*) FROM vin_bottles b WHERE b.wine_id = w.id AND b.consumed_on IS NULL) AS qty
+            FROM vin_wines w WHERE w.id IN ($marks)", $ids)->fetchAll() as $w) {
             $wines[(int)$w['id']] = $w;
         }
     }

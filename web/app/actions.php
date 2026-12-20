@@ -32,13 +32,13 @@ function handle_action(string $action): string
     switch ($action) {
         case 'drink': {
             $id = (int)($_POST['bottle_id'] ?? 0);
-            $b = q('SELECT wine_id FROM bottles WHERE id = ? AND consumed_on IS NULL', [$id])->fetch();
+            $b = q('SELECT wine_id FROM vin_bottles WHERE id = ? AND consumed_on IS NULL', [$id])->fetch();
             if (!$b) {
                 flash('Flaskan hittades inte.');
                 return '?';
             }
             $rating = (int)($_POST['rating'] ?? 0);
-            q('UPDATE bottles SET consumed_on = ?, rating = ?, note = ? WHERE id = ?', [
+            q('UPDATE vin_bottles SET consumed_on = ?, rating = ?, note = ? WHERE id = ?', [
                 post_date('date'),
                 ($rating >= 1 && $rating <= 5) ? $rating : null,
                 post_str('note', 2000),
@@ -50,14 +50,14 @@ function handle_action(string $action): string
 
         case 'undrink': {
             $id = (int)($_POST['bottle_id'] ?? 0);
-            q('UPDATE bottles SET consumed_on = NULL, rating = NULL, note = NULL WHERE id = ?', [$id]);
+            q('UPDATE vin_bottles SET consumed_on = NULL, rating = NULL, note = NULL WHERE id = ?', [$id]);
             flash('Flaskan är tillbaka i källaren.');
             return '?p=history';
         }
 
         case 'add_bottles': {
             $wineId = (int)($_POST['wine_id'] ?? 0);
-            if (!q('SELECT 1 FROM wines WHERE id = ?', [$wineId])->fetch()) {
+            if (!q('SELECT 1 FROM vin_wines WHERE id = ?', [$wineId])->fetch()) {
                 return '?';
             }
             $n = max(1, min(60, (int)($_POST['count'] ?? 1)));
@@ -72,11 +72,11 @@ function handle_action(string $action): string
             foreach ((array)($_POST['loc'] ?? []) as $bottleId => $loc) {
                 $bottleId = (int)$bottleId;
                 if (in_array($bottleId, $remove, true)) {
-                    q('DELETE FROM bottles WHERE id = ? AND wine_id = ? AND consumed_on IS NULL', [$bottleId, $wineId]);
+                    q('DELETE FROM vin_bottles WHERE id = ? AND wine_id = ? AND consumed_on IS NULL', [$bottleId, $wineId]);
                     continue;
                 }
                 $loc = trim((string)$loc);
-                q('UPDATE bottles SET location = ? WHERE id = ? AND wine_id = ?', [
+                q('UPDATE vin_bottles SET location = ? WHERE id = ? AND wine_id = ?', [
                     $loc === '' ? null : mb_substr($loc, 0, 100), $bottleId, $wineId,
                 ]);
             }
@@ -108,12 +108,12 @@ function handle_action(string $action): string
             ];
             if ($id) {
                 $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($f)));
-                q("UPDATE wines SET $set WHERE id = ?", [...array_values($f), $id]);
+                q("UPDATE vin_wines SET $set WHERE id = ?", [...array_values($f), $id]);
                 flash('Vinet är sparat.');
             } else {
                 $cols = implode(', ', array_keys($f));
                 $marks = implode(', ', array_fill(0, count($f), '?'));
-                q("INSERT INTO wines ($cols) VALUES ($marks)", array_values($f));
+                q("INSERT INTO vin_wines ($cols) VALUES ($marks)", array_values($f));
                 $id = (int)db()->lastInsertId();
                 add_bottles($id, max(1, min(60, (int)($_POST['count'] ?? 1))), post_str('location', 100));
                 flash('Vinet är tillagt.');
@@ -137,7 +137,7 @@ function handle_action(string $action): string
 
         case 'enrich': {
             $wineId = (int)($_POST['wine_id'] ?? 0);
-            $w = q('SELECT * FROM wines WHERE id = ?', [$wineId])->fetch();
+            $w = q('SELECT * FROM vin_wines WHERE id = ?', [$wineId])->fetch();
             if (!$w) {
                 return '?';
             }
@@ -151,7 +151,7 @@ function handle_action(string $action): string
         }
 
         case 'delete_wine': {
-            q('DELETE FROM wines WHERE id = ?', [(int)($_POST['id'] ?? 0)]);
+            q('DELETE FROM vin_wines WHERE id = ?', [(int)($_POST['id'] ?? 0)]);
             flash('Vinet är borttaget.');
             return '?';
         }
@@ -161,7 +161,7 @@ function handle_action(string $action): string
 
 function add_bottles(int $wineId, int $n, ?string $location): void
 {
-    $st = db()->prepare('INSERT INTO bottles (wine_id, location, added_on) VALUES (?, ?, CURDATE())');
+    $st = db()->prepare('INSERT INTO vin_bottles (wine_id, location, added_on) VALUES (?, ?, CURDATE())');
     for ($i = 0; $i < $n; $i++) {
         $st->execute([$wineId, $location]);
     }

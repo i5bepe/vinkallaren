@@ -96,20 +96,20 @@ while (($row = fgetcsv($fh, null, ',', '"', '')) !== false) {
         $f['price_paid'] = $price; // skriv aldrig över ett eget pris med tomt
     }
 
-    $existing = q('SELECT id FROM wines WHERE ct_id = ?', [$ctId])->fetchColumn();
+    $existing = q('SELECT id FROM vin_wines WHERE ct_id = ?', [$ctId])->fetchColumn();
     if ($existing) {
         $set = implode(', ', array_map(fn($k) => "$k = ?", array_keys($f)));
-        q("UPDATE wines SET $set WHERE id = ?", [...array_values($f), $existing]);
+        q("UPDATE vin_wines SET $set WHERE id = ?", [...array_values($f), $existing]);
         $updated++;
         continue;
     }
     $f['ct_id'] = $ctId;
     $cols = implode(', ', array_keys($f));
     $marks = implode(', ', array_fill(0, count($f), '?'));
-    q("INSERT INTO wines ($cols) VALUES ($marks)", array_values($f));
+    q("INSERT INTO vin_wines ($cols) VALUES ($marks)", array_values($f));
     $wineId = (int)db()->lastInsertId();
     $qty = max(0, (int)$r['Quantity']);
-    $st = db()->prepare('INSERT INTO bottles (wine_id, added_on) VALUES (?, CURDATE())');
+    $st = db()->prepare('INSERT INTO vin_bottles (wine_id, added_on) VALUES (?, CURDATE())');
     for ($i = 0; $i < $qty; $i++) {
         $st->execute([$wineId]);
     }

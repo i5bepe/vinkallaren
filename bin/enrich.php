@@ -13,8 +13,8 @@ require __DIR__ . '/../web/app/ai.php';
 
 $opts = getopt('', ['all', 'limit:']);
 $sql = isset($opts['all'])
-    ? 'SELECT w.* FROM wines w ORDER BY w.id'
-    : 'SELECT w.* FROM wines w LEFT JOIN wine_ai a ON a.wine_id = w.id WHERE a.wine_id IS NULL ORDER BY w.id';
+    ? 'SELECT w.* FROM vin_wines w ORDER BY w.id'
+    : 'SELECT w.* FROM vin_wines w LEFT JOIN vin_wine_ai a ON a.wine_id = w.id WHERE a.wine_id IS NULL ORDER BY w.id';
 $wines = q($sql)->fetchAll();
 if (isset($opts['limit'])) {
     $wines = array_slice($wines, 0, max(1, (int)$opts['limit']));

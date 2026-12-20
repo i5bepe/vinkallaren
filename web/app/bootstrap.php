@@ -2,6 +2,23 @@
 declare(strict_types=1);
 
 date_default_timezone_set('Europe/Stockholm');
+
+// Visa aldrig felmeddelanden med sökvägar eller databasuppgifter för besökare.
+if (PHP_SAPI !== 'cli') {
+    ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
+    set_exception_handler(function (Throwable $e): void {
+        error_log('Vinkällaren: ' . get_class($e) . ': ' . $e->getMessage() . ' i ' . $e->getFile() . ':' . $e->getLine());
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: text/html; charset=utf-8');
+        }
+        $what = $e instanceof PDOException ? 'Det gick inte att nå databasen.' : 'Något gick fel.';
+        echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            . '<title>Fel</title><p style="font-family:sans-serif;padding:2rem">' . $what
+            . ' Försök igen om en stund. <a href="?">Till källaren</a></p>';
+    });
+}
 mb_internal_encoding('UTF-8');
 
 const TYPES = [
@@ -107,6 +124,6 @@ function sv_date(string $ymd): string
 /** Alla platser som används, för förslag i formulär. */
 function known_locations(): array
 {
-    return q("SELECT DISTINCT location FROM bottles WHERE location IS NOT NULL AND location <> '' ORDER BY location")
+    return q("SELECT DISTINCT location FROM vin_bottles WHERE location IS NOT NULL AND location <> '' ORDER BY location")
         ->fetchAll(PDO::FETCH_COLUMN);
 }

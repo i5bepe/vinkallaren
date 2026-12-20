@@ -1,8 +1,8 @@
 <?php
 $rows = q("
     SELECT b.id AS bottle_id, b.consumed_on, b.rating, b.note, w.id, w.name, w.vintage, w.type
-    FROM bottles b
-    JOIN wines w ON w.id = b.wine_id
+    FROM vin_bottles b
+    JOIN vin_wines w ON w.id = b.wine_id
     WHERE b.consumed_on IS NOT NULL
     ORDER BY b.consumed_on DESC, b.id DESC
 ")->fetchAll();

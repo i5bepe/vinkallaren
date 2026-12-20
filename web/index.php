@@ -22,10 +22,10 @@ if (!is_logged_in()) {
     $error = null;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         check_csrf();
-        if (try_login((string)($_POST['password'] ?? ''))) {
+        $error = try_login((string)($_POST['password'] ?? ''));
+        if ($error === null) {
             redirect('?');
         }
-        $error = 'Fel lösenord.';
     }
     require __DIR__ . '/app/pages/login.php';
     exit;

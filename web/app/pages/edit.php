@@ -1,12 +1,12 @@
 <?php
 $id = (int)($_GET['id'] ?? 0);
-$w = $id ? q('SELECT * FROM wines WHERE id = ?', [$id])->fetch() : null;
+$w = $id ? q('SELECT * FROM vin_wines WHERE id = ?', [$id])->fetch() : null;
 if ($id && !$w) {
     redirect('?');
 }
 $val = fn(string $k) => e($w[$k] ?? '');
-$countries = q("SELECT DISTINCT country FROM wines WHERE country IS NOT NULL ORDER BY country")->fetchAll(PDO::FETCH_COLUMN);
-$grapes = q("SELECT DISTINCT varietal FROM wines WHERE varietal IS NOT NULL ORDER BY varietal")->fetchAll(PDO::FETCH_COLUMN);
+$countries = q("SELECT DISTINCT country FROM vin_wines WHERE country IS NOT NULL ORDER BY country")->fetchAll(PDO::FETCH_COLUMN);
+$grapes = q("SELECT DISTINCT varietal FROM vin_wines WHERE varietal IS NOT NULL ORDER BY varietal")->fetchAll(PDO::FETCH_COLUMN);
 
 page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
 ?>

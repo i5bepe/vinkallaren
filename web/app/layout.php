@@ -19,6 +19,10 @@ function page_header(string $title, string $active = ''): void
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#6d1a36">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Vinkällaren">
 <title><?= e($title) ?> · Vinkällaren</title>
 <link rel="stylesheet" href="assets/style.css?v=<?= e($v) ?>">
 </head>

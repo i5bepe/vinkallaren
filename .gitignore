@@ -2,3 +2,6 @@ web/app/config.php
 *:Zone.Identifier
 web/app/vendor/
 csv/
+dist/
+web/app/config.prod.php
+deploy.conf

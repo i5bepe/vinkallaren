@@ -1,6 +1,6 @@
 <?php
 $id = (int)($_GET['id'] ?? 0);
-$w = q('SELECT * FROM wines WHERE id = ?', [$id])->fetch();
+$w = q('SELECT * FROM vin_wines WHERE id = ?', [$id])->fetch();
 if (!$w) {
     http_response_code(404);
     page_header('Hittades inte');
@@ -8,7 +8,7 @@ if (!$w) {
     page_footer();
     return;
 }
-$all = q('SELECT * FROM bottles WHERE wine_id = ? ORDER BY consumed_on IS NULL DESC, consumed_on DESC, id', [$id])->fetchAll();
+$all = q('SELECT * FROM vin_bottles WHERE wine_id = ? ORDER BY consumed_on IS NULL DESC, consumed_on DESC, id', [$id])->fetchAll();
 $inCellar = array_values(array_filter($all, fn($b) => $b['consumed_on'] === null));
 $drunk = array_values(array_filter($all, fn($b) => $b['consumed_on'] !== null));
 

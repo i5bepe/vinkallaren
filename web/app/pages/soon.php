@@ -2,9 +2,9 @@
 $y = (int)date('Y');
 $wines = q("
     SELECT w.*, a.profile, COUNT(b.id) AS qty
-    FROM wines w
-    JOIN bottles b ON b.wine_id = w.id AND b.consumed_on IS NULL
-    LEFT JOIN wine_ai a ON a.wine_id = w.id
+    FROM vin_wines w
+    JOIN vin_bottles b ON b.wine_id = w.id AND b.consumed_on IS NULL
+    LEFT JOIN vin_wine_ai a ON a.wine_id = w.id
     WHERE w.end_consume IS NOT NULL AND w.end_consume <= ?
     GROUP BY w.id
     ORDER BY w.end_consume, w.name
