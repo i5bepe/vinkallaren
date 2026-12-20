@@ -1,0 +1,17 @@
+# Lokal utvecklingsdatabas. Används inte hos one.com.
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: vinkallare
+      MARIADB_USER: vin
+      MARIADB_PASSWORD: vin
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_swedish_ci
+volumes:
+  dbdata:
