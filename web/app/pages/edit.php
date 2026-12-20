@@ -33,10 +33,15 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
   <input type="hidden" name="image" id="scan-image">
   <h2>Skanna etiketten</h2>
   <p class="hint">Fota framsidan av flaskan, så fyller jag i formuläret nedan. Du kontrollerar innan något sparas.</p>
-  <label class="button filebutton">
-    <?= $draft ? 'Skanna en annan etikett' : 'Fota eller välj bild' ?>
-    <input type="file" id="scan-file" accept="image/*">
-  </label>
+  <?php // Två knappar: på Android öppnar ett filfält utan capture bara bildväljaren, inte kameran. ?>
+  <div class="cols">
+    <label class="button filebutton">Ta foto
+      <input type="file" class="scan-file" accept="image/*" capture="environment">
+    </label>
+    <label class="button filebutton">Välj bild
+      <input type="file" class="scan-file" accept="image/*">
+    </label>
+  </div>
   <p class="hint" id="scan-status" hidden role="status"></p>
 </form>
 <?php endif; ?>
@@ -121,13 +126,13 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
     const b = f.querySelector('button.primary'); b.disabled = true; b.textContent = f.dataset.busy;
   }));
 
-  const file = document.getElementById('scan-file');
-  if (!file) return;
+  const files = document.querySelectorAll('.scan-file');
+  if (!files.length) return;
   const status = document.getElementById('scan-status');
   const say = t => { status.hidden = false; status.textContent = t; };
 
   // Krymp bilden i webbläsaren: snabbare uppladdning och fullt tillräckligt för att läsa en etikett.
-  file.addEventListener('change', () => {
+  files.forEach(file => file.addEventListener('change', () => {
     const f = file.files[0];
     if (!f) return;
     say('Förbereder bilden …');
@@ -141,12 +146,12 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
       URL.revokeObjectURL(img.src);
       document.getElementById('scan-image').value = c.toDataURL('image/jpeg', 0.85);
       say('Läser etiketten … det tar ungefär tio sekunder.');
-      file.disabled = true;
+      files.forEach(x => { x.disabled = true; });
       document.getElementById('scan-form').submit();
     };
     img.onerror = () => say('Bilden gick inte att öppna. Prova en annan bild.');
     img.src = URL.createObjectURL(f);
-  });
+  }));
 })();
 </script>
 <?php page_footer(); ?>
