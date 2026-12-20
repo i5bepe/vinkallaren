@@ -373,3 +373,95 @@ function ai_pair(string $dish): int
     ]);
     return (int)db()->lastInsertId();
 }
+
+// ----------------------------------------------------------- Etikettskanning
+
+const SCAN_SYSTEM = <<<'TXT'
+Du hjälper ägaren av en privat vinkällare att lägga in en ny flaska utifrån ett foto av etiketten.
+Uppgifterna hamnar i ett formulär som ägaren kontrollerar innan något sparas.
+
+Läs av etiketten och fyll i fälten. Det som står på etiketten går före det du tror dig veta.
+Det som inte står där får du fylla i när det följer säkert av det som står: land och region av
+appellationen, typ av vin, och druvan när appellationen eller vinet har en given druva eller
+blandning. Lämna hellre ett fält tomt än att gissa.
+
+Fälten:
+- readable: true om bilden visar en vinetikett som går att läsa, annars false. Vid false lämnar du
+  övriga textfält tomma och tal på 0.
+- name: producent följt av vinets namn, så som vinet brukar skrivas i en vinlista, utan årgång.
+  Exempel: "Marqués de Murrieta Rioja Reserva".
+- producer: producenten.
+- vintage: årgången som heltal, eller 0 om vinet saknar årgång eller den inte syns.
+- type: en av red, white, rose, sparkling, sparkling_rose, orange, sweet, fortified.
+- varietal: druvan eller blandningen på svenska, till exempel "Tempranillo" eller "Bordeauxblandning".
+- country: landet på svenska, till exempel "Frankrike".
+- region och appellation: som de brukar skrivas, till exempel "Piemonte" och "Barolo".
+- begin_consume och end_consume: din bedömning av mellan vilka år vinet är som bäst, som årtal.
+  0 om du inte kan bedöma det, till exempel när årgången saknas.
+- price_sek: ungefärligt butikspris per flaska i Sverige i kronor, som heltal. 0 om du inte har
+  en rimlig uppfattning. Det visas för ägaren som en uppskattning.
+- comment: en kort mening på svenska om något ägaren bör kontrollera, till exempel att årgången
+  var svår att läsa. Tom sträng om inget särskilt.
+TXT;
+
+function scan_schema(): array
+{
+    $str = ['type' => 'string'];
+    $int = ['type' => 'integer'];
+    $props = [
+        'readable' => ['type' => 'boolean'], 'name' => $str, 'producer' => $str, 'vintage' => $int,
+        'type' => ['type' => 'string', 'enum' => array_keys(TYPES)],
+        'varietal' => $str, 'country' => $str, 'region' => $str, 'appellation' => $str,
+        'begin_consume' => $int, 'end_consume' => $int, 'price_sek' => $int, 'comment' => $str,
+    ];
+    return ['type' => 'object', 'properties' => $props, 'required' => array_keys($props), 'additionalProperties' => false];
+}
+
+/**
+ * Läser en vinetikett. $dataUrl är en bild som data-URL (JPEG, PNG eller WebP).
+ * Returnerar fält som passar formuläret för nytt vin; tomma värden är utelämnade.
+ */
+function ai_scan_label(string $dataUrl): array
+{
+    if (!preg_match('#^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/]+=*)$#', $dataUrl, $m)) {
+        throw new AiException('Bilden gick inte att läsa. Prova att fota etiketten igen.');
+    }
+    if (strlen($dataUrl) > 6_000_000) {
+        throw new AiException('Bilden är för stor.');
+    }
+    $bytes = base64_decode($m[2], true);
+    if ($bytes === false || @getimagesizefromstring($bytes) === false) {
+        throw new AiException('Bilden gick inte att läsa. Prova att fota etiketten igen.');
+    }
+    $res = ai_json(
+        SCAN_SYSTEM,
+        [
+            ['type' => 'image_url', 'image_url' => ['url' => $dataUrl]],
+            ['type' => 'text', 'text' => 'Här är etiketten. Året är ' . date('Y') . '.'],
+        ],
+        'vinetikett',
+        scan_schema(),
+        4000,
+    );
+    $d = $res['data'];
+    if (empty($d['readable']) || trim((string)($d['name'] ?? '')) === '') {
+        throw new AiException('Jag kunde inte läsa någon vinetikett på bilden. Prova igen med etiketten rakt framifrån och i bra ljus.');
+    }
+    $year = fn($v) => ((int)$v >= 1800 && (int)$v <= 2200) ? (int)$v : null;
+    $text = fn($v, int $max) => ($t = trim((string)$v)) !== '' ? mb_substr($t, 0, $max) : null;
+    $price = (int)($d['price_sek'] ?? 0);
+    return array_filter([
+        'name'          => $text($d['name'], 255),
+        'producer'      => $text($d['producer'] ?? '', 255),
+        'vintage'       => $year($d['vintage'] ?? 0),
+        'type'          => isset(TYPES[$d['type'] ?? '']) ? $d['type'] : 'red',
+        'varietal'      => $text($d['varietal'] ?? '', 120),
+        'country'       => $text($d['country'] ?? '', 80),
+        'region'        => $text($d['region'] ?? '', 120),
+        'appellation'   => $text($d['appellation'] ?? '', 160),
+        'begin_consume' => $year($d['begin_consume'] ?? 0),
+        'end_consume'   => $year($d['end_consume'] ?? 0),
+        'est_value'     => ($price > 0 && $price < 1_000_000) ? $price : null,
+        'comment'       => $text($d['comment'] ?? '', 300),
+    ], fn($v) => $v !== null);
+}

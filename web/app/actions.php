@@ -104,6 +104,7 @@ function handle_action(string $action): string
                 'begin_consume' => post_year('begin_consume'),
                 'end_consume'   => post_year('end_consume'),
                 'price_paid'    => post_money('price_paid'),
+                'est_value'     => post_money('est_value'),
                 'notes'         => post_str('notes', 4000),
             ];
             if ($id) {
@@ -116,9 +117,29 @@ function handle_action(string $action): string
                 q("INSERT INTO vin_wines ($cols) VALUES ($marks)", array_values($f));
                 $id = (int)db()->lastInsertId();
                 add_bottles($id, max(1, min(60, (int)($_POST['count'] ?? 1))), post_str('location', 100));
-                flash('Vinet är tillagt.');
+                if (!empty($_POST['scanned'])) {
+                    q("UPDATE vin_wines SET window_source = 'AI' WHERE id = ?", [$id]);
+                }
+                $msg = 'Vinet är tillagt.';
+                if (ai_enabled()) { // nya viner får en profil direkt
+                    try {
+                        ai_enrich(q('SELECT * FROM vin_wines WHERE id = ?', [$id])->fetchAll());
+                    } catch (AiException $e) {
+                        $msg .= ' Profilen kunde inte hämtas nu, prova knappen längre ned.';
+                    }
+                }
+                flash($msg);
             }
             return '?p=wine&id=' . $id;
+        }
+
+        case 'scan': {
+            try {
+                $_SESSION['scan_draft'] = ai_scan_label((string)($_POST['image'] ?? ''));
+            } catch (AiException $e) {
+                flash($e->getMessage());
+            }
+            return '?p=edit';
         }
 
         case 'pair': {

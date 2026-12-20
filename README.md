@@ -38,6 +38,9 @@ JSON-läge. Byte av modell påverkar bara nya anrop; sparade profiler görs om m
 
 - **Vinprofil** – stil, fyllighet/strävhet/syra/sötma, servering och matförslag. Skapas en gång per vin
   och sparas i `vin_wine_ai`. `php bin/enrich.php` tar alla som saknas, knappen på vinsidan tar ett vin.
+- **Etikettskanning** – på Lägg till: fota etiketten så fylls formuläret i (namn, årgång, typ, druva, ursprung,
+  uppskattat drickfönster och pris). Bilden krymps i webbläsaren, skickas till modellen och sparas inte.
+  Modellen måste kunna läsa bilder (kolumnen `bild` i `php bin/models.php`). Nya viner får en profil direkt när de sparas.
 - **Middag** – beskriv maten och få två–tre flaskor ur källaren. Varje fråga är ett AI-anrop och sparas i `vin_pairings`.
 
 ## Lägga upp hos one.com

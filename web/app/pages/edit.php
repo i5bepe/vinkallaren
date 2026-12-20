@@ -4,16 +4,64 @@ $w = $id ? q('SELECT * FROM vin_wines WHERE id = ?', [$id])->fetch() : null;
 if ($id && !$w) {
     redirect('?');
 }
-$val = fn(string $k) => e($w[$k] ?? '');
+// Utkast från en skannad etikett (bara för nytt vin). Visas en gång; formuläret bär sedan värdena.
+$draft = null;
+if (!$w && !empty($_SESSION['scan_draft'])) {
+    $draft = $_SESSION['scan_draft'];
+    unset($_SESSION['scan_draft']);
+}
+$src = $w ?: ($draft ?? []);
+$val = fn(string $k) => e($src[$k] ?? '');
+$money = fn(string $k) => isset($src[$k]) ? e(str_replace('.', ',', (string)(float)$src[$k])) : '';
+$similar = [];
+if ($draft && !empty($draft['producer'])) {
+    $similar = q("
+        SELECT w.id, w.name, w.vintage,
+               (SELECT COUNT(*) FROM vin_bottles b WHERE b.wine_id = w.id AND b.consumed_on IS NULL) AS qty
+        FROM vin_wines w WHERE w.producer = ? ORDER BY w.name, w.vintage LIMIT 8", [$draft['producer']])->fetchAll();
+}
 $countries = q("SELECT DISTINCT country FROM vin_wines WHERE country IS NOT NULL ORDER BY country")->fetchAll(PDO::FETCH_COLUMN);
 $grapes = q("SELECT DISTINCT varietal FROM vin_wines WHERE varietal IS NOT NULL ORDER BY varietal")->fetchAll(PDO::FETCH_COLUMN);
 
 page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
 ?>
 <?php if ($w): ?><p class="back"><a href="?p=wine&amp;id=<?= $id ?>">‹ Tillbaka till vinet</a></p><?php endif; ?>
-<form method="post" class="card form">
+<?php if (!$w && ai_enabled()): ?>
+<form method="post" class="card form" id="scan-form">
+  <?= csrf_field() ?>
+  <input type="hidden" name="action" value="scan">
+  <input type="hidden" name="image" id="scan-image">
+  <h2>Skanna etiketten</h2>
+  <p class="hint">Fota framsidan av flaskan, så fyller jag i formuläret nedan. Du kontrollerar innan något sparas.</p>
+  <label class="button filebutton">
+    <?= $draft ? 'Skanna en annan etikett' : 'Fota eller välj bild' ?>
+    <input type="file" id="scan-file" accept="image/*">
+  </label>
+  <p class="hint" id="scan-status" hidden role="status"></p>
+</form>
+<?php endif; ?>
+
+<?php if ($draft): ?>
+<div class="card notice">
+  <p><strong>Uppgifterna är avlästa från etiketten.</strong> Kontrollera dem, fyll i antal och plats och spara.
+    Drickfönster och värde är uppskattningar.</p>
+  <?php if (!empty($draft['comment'])): ?><p><?= e($draft['comment']) ?></p><?php endif; ?>
+  <?php if ($similar): ?>
+    <p>Från samma producent finns redan i källaren. Är det samma vin, öppna det och lägg till flaskor där:</p>
+    <ul class="log plain">
+      <?php foreach ($similar as $sw): ?>
+        <li><a href="?p=wine&amp;id=<?= (int)$sw['id'] ?>"><?= e($sw['name']) ?> <?= e(vintage_label($sw['vintage'] !== null ? (int)$sw['vintage'] : null)) ?></a>
+          <small><?= (int)$sw['qty'] ?> fl</small></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
+<form method="post" class="card form" data-busy="<?= !$w && ai_enabled() ? 'Sparar och hämtar vinprofil …' : '' ?>">
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save_wine">
+  <input type="hidden" name="scanned" value="<?= $draft ? 1 : '' ?>">
   <input type="hidden" name="id" value="<?= $id ?>">
   <h1><?= $w ? 'Ändra vin' : 'Lägg till vin' ?></h1>
 
@@ -24,7 +72,7 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
     <label>Typ
       <select name="type">
         <?php foreach (TYPES as $k => $label): ?>
-          <option value="<?= $k ?>"<?= ($w['type'] ?? 'red') === $k ? ' selected' : '' ?>><?= e($label) ?></option>
+          <option value="<?= $k ?>"<?= ($src['type'] ?? 'red') === $k ? ' selected' : '' ?>><?= e($label) ?></option>
         <?php endforeach; ?>
       </select>
     </label>
@@ -39,7 +87,10 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
     <label>Drick från (år) <input type="number" name="begin_consume" value="<?= $val('begin_consume') ?>" min="1800" max="2200" inputmode="numeric"></label>
     <label>Drick senast (år) <input type="number" name="end_consume" value="<?= $val('end_consume') ?>" min="1800" max="2200" inputmode="numeric"></label>
   </div>
-  <label>Betalt per flaska (kr) <input type="text" name="price_paid" value="<?= $w && $w['price_paid'] !== null ? e(str_replace('.', ',', (string)(float)$w['price_paid'])) : '' ?>" inputmode="decimal"></label>
+  <div class="cols">
+    <label>Betalt per flaska (kr) <input type="text" name="price_paid" value="<?= $money('price_paid') ?>" inputmode="decimal"></label>
+    <label>Uppskattat värde (kr) <input type="text" name="est_value" value="<?= $money('est_value') ?>" inputmode="decimal"></label>
+  </div>
   <?php if (!$w): ?>
   <div class="cols">
     <label>Antal flaskor <input type="number" name="count" value="1" min="1" max="60" inputmode="numeric"></label>
@@ -62,4 +113,40 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
   <button class="link">Ta bort vinet helt</button>
 </form>
 <?php endif; ?>
+<script>
+(function () {
+  // Visa att det händer något medan sidan väntar på AI-svaret.
+  document.querySelectorAll('form[data-busy]').forEach(f => f.addEventListener('submit', () => {
+    if (!f.dataset.busy) return;
+    const b = f.querySelector('button.primary'); b.disabled = true; b.textContent = f.dataset.busy;
+  }));
+
+  const file = document.getElementById('scan-file');
+  if (!file) return;
+  const status = document.getElementById('scan-status');
+  const say = t => { status.hidden = false; status.textContent = t; };
+
+  // Krymp bilden i webbläsaren: snabbare uppladdning och fullt tillräckligt för att läsa en etikett.
+  file.addEventListener('change', () => {
+    const f = file.files[0];
+    if (!f) return;
+    say('Förbereder bilden …');
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale);
+      c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      document.getElementById('scan-image').value = c.toDataURL('image/jpeg', 0.85);
+      say('Läser etiketten … det tar ungefär tio sekunder.');
+      file.disabled = true;
+      document.getElementById('scan-form').submit();
+    };
+    img.onerror = () => say('Bilden gick inte att öppna. Prova en annan bild.');
+    img.src = URL.createObjectURL(f);
+  });
+})();
+</script>
 <?php page_footer(); ?>
