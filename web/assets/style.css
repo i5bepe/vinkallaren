@@ -191,3 +191,17 @@ code { font-size: .9em; }
 .card.notice p { margin: 0 0 .5rem; }
 .card.notice a { color: inherit; }
 .card.notice .log small { color: inherit; opacity: .8; }
+
+/* Platser */
+.foot { display: flex; justify-content: center; align-items: center; gap: 1.25rem; }
+.inline-add { grid-template-columns: 1fr auto; align-items: end; }
+.place-row { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+.place-row:first-of-type { border-top: 0; }
+.place-name { flex: 1; display: flex; gap: .4rem; min-width: 0; }
+.place-name input { min-width: 0; }
+.place-name button { white-space: nowrap; }
+
+/* Inköpsförslag */
+.card.buy p { margin: .6rem 0 0; }
+.card.buy .dot { margin-top: .35rem; }
+.buy-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }

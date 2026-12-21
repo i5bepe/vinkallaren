@@ -465,3 +465,163 @@ function ai_scan_label(string $dataUrl): array
         'comment'       => $text($d['comment'] ?? '', 300),
     ], fn($v) => $v !== null);
 }
+
+// ------------------------------------------------------------ Inköpsförslag
+
+const BUY_SYSTEM = <<<'TXT'
+Du är sommelier och inköpsrådgivare åt ägaren av en privat vinkällare i Sverige. Ägaren handlar
+på Systembolaget och vill ha konkreta förslag på vad som är värt att köpa.
+
+Du ser inte Systembolagets aktuella sortiment. Föreslå därför viner från välkända producenter som
+brukar säljas i Sverige, i fast sortiment eller beställningssortiment, och hitta inte på
+artikelnummer. Ägaren kontrollerar varje förslag genom att söka på Systembolagets webbplats, så
+namnet måste gå att söka på. Priserna du anger är ungefärliga svenska butikspriser. Håll dig under
+ägarens maxpris när ett sådant är angivet, och sprid annars förslagen över olika prisnivåer.
+
+Ge fyra till sex förslag, det du helst skulle köpa först. Blanda inte in viner du är osäker på
+att de finns. Säg hellre ärligt i summary att urvalet är smalt än att fylla ut med gissningar.
+
+Fälten:
+- summary: två eller tre meningar direkt till ägaren om hur du har tänkt.
+- name: producent och vinets namn, utan årgång. Exempel: "Produttori del Barbaresco Barbaresco".
+- type: en av red, white, rose, sparkling, sparkling_rose, orange, sweet, fortified.
+- origin: appellation eller region och land på svenska, till exempel "Barbaresco, Italien".
+- grapes: druvan eller blandningen på svenska.
+- price_sek: ungefärligt pris per flaska i kronor, som heltal.
+- bottles: hur många flaskor du föreslår att ägaren köper, som heltal.
+- why: en eller två meningar om varför just det här vinet, kort och konkret, utan säljspråk.
+- when: en kort rad om när vinet ska drickas. Vid lagring årtal, till exempel
+  "Köp aktuell årgång och drick 2030–2036". Vid middag serveringsråd, till exempel
+  "Till varmrätten, 16–18 °C, dekantera en timme före".
+- search: det du skulle skriva i Systembolagets sökruta för att hitta vinet, så kort som möjligt.
+  Oftast producentens namn och vinets namn. Ingen årgång.
+- alt_search: en bredare sökning som hittar liknande viner om just det här inte finns,
+  till exempel "Barbaresco" eller "Chablis Premier Cru".
+
+Skriv allt på svenska.
+TXT;
+
+const BUY_STORE = <<<'TXT'
+Uppgiften: föreslå viner att köpa nu och lägga i källaren. De ska vinna på lagring och vara som
+bäst inom den tid ägaren anger. Föreslå inte viner som ska drickas unga.
+
+Du får en lista över vad som redan finns i källaren. Använd den så här:
+- Fyll luckor: typer, stilar och drickfönster som saknas eller är tunt representerade. Titta
+  särskilt på vilka år det kommer att finnas lite moget vin att dricka.
+- Föreslå inte viner som ägaren redan har gott om.
+- Viner ägaren har gett högt betyg säger något om smaken. Väg in det, utan att bara upprepa dem.
+- bottles: vid lagring är tre eller sex flaskor av samma vin ofta klokt, så att man kan följa
+  hur det utvecklas. Anpassa efter priset.
+TXT;
+
+const BUY_DINNER = <<<'TXT'
+Uppgiften: föreslå viner att köpa till en planerad middag. De ska vara färdiga att dricka nu.
+Tänk på rättens tyngd, fett, syra, sötma, hetta och tillagning, och på vad som dominerar smaken.
+Består middagen av flera rätter föreslår du vin till varje rätt och säger i when vilken rätt
+vinet hör till. Ett vin som fungerar genom hela måltiden är ett bra förslag när det finns.
+- bottles: räkna med ungefär en halv flaska per gäst och rätt när antalet gäster är angivet,
+  annars en flaska.
+TXT;
+
+function buy_schema(): array
+{
+    $str = ['type' => 'string'];
+    $int = ['type' => 'integer'];
+    $item = [
+        'name' => $str, 'type' => ['type' => 'string', 'enum' => array_keys(TYPES)], 'origin' => $str,
+        'grapes' => $str, 'price_sek' => $int, 'bottles' => $int, 'why' => $str, 'when' => $str,
+        'search' => $str, 'alt_search' => $str,
+    ];
+    return [
+        'type' => 'object',
+        'properties' => [
+            'summary' => $str,
+            'suggestions' => [
+                'type' => 'array',
+                'items' => ['type' => 'object', 'properties' => $item, 'required' => array_keys($item), 'additionalProperties' => false],
+            ],
+        ],
+        'required' => ['summary', 'suggestions'],
+        'additionalProperties' => false,
+    ];
+}
+
+/** Källaren i kort form: tillräckligt för att se luckor, utan att kosta många tokens. */
+function cellar_summary_for_ai(): array
+{
+    $list = [];
+    foreach (cellar_for_ai() as $w) {
+        $list[] = array_intersect_key($w, array_flip(['vin', 'årgång', 'typ', 'druva', 'ursprung', 'flaskor', 'status', 'värde_kr']));
+    }
+    return $list;
+}
+
+/**
+ * Frågar efter inköpsförslag, sparar svaret och returnerar dess id i vin_buy.
+ *
+ * @param array{kind: string, text: ?string, max_kr: int, guests: int, horizon: string} $req
+ */
+function ai_buy(array $req): int
+{
+    $lines = [];
+    if ($req['kind'] === 'dinner') {
+        $task = BUY_DINNER;
+        $lines[] = "Det här ska serveras:\n" . $req['text'];
+        if ($req['guests'] > 0) {
+            $lines[] = 'Antal gäster: ' . $req['guests'];
+        }
+    } else {
+        $task = BUY_STORE;
+        $lines[] = 'Lagringstid: ' . [
+            '1-3' => '1–3 år', '3-5' => '3–5 år', '5-10' => '5–10 år',
+            'mixed' => 'blandat, från 1 till 10 år, med spridning mellan förslagen',
+        ][$req['horizon']];
+        if ($req['text'] !== null) {
+            $lines[] = "Önskemål:\n" . $req['text'];
+        }
+        $liked = q("
+            SELECT DISTINCT CONCAT(w.name, IFNULL(CONCAT(' ', w.vintage), '')) FROM vin_bottles b
+            JOIN vin_wines w ON w.id = b.wine_id
+            WHERE b.rating >= 4 ORDER BY b.consumed_on DESC LIMIT 15")->fetchAll(PDO::FETCH_COLUMN);
+        if ($liked) {
+            $lines[] = "Viner ägaren har druckit och gett högt betyg:\n- " . implode("\n- ", $liked);
+        }
+        $lines[] = "Källaren just nu:\n" . json_encode(cellar_summary_for_ai(), JSON_UNESCAPED_UNICODE);
+    }
+    if ($req['max_kr'] > 0) {
+        $lines[] = 'Högst ' . $req['max_kr'] . ' kr per flaska.';
+    }
+    $lines[] = 'Året är ' . date('Y') . '.';
+
+    $res = ai_json(BUY_SYSTEM . "\n\n" . $task, implode("\n\n", $lines), 'inkopsforslag', buy_schema());
+
+    $text = fn($v, int $max) => mb_substr(trim((string)$v), 0, $max);
+    $out = [];
+    foreach ($res['data']['suggestions'] ?? [] as $s) {
+        $name = $text($s['name'] ?? '', 255);
+        if ($name === '') {
+            continue;
+        }
+        $out[] = [
+            'name'       => $name,
+            'type'       => isset(TYPES[$s['type'] ?? '']) ? $s['type'] : 'red',
+            'origin'     => $text($s['origin'] ?? '', 160),
+            'grapes'     => $text($s['grapes'] ?? '', 160),
+            'price_sek'  => max(0, min(1_000_000, (int)($s['price_sek'] ?? 0))),
+            'bottles'    => max(0, min(60, (int)($s['bottles'] ?? 0))),
+            'why'        => $text($s['why'] ?? '', 600),
+            'when'       => $text($s['when'] ?? '', 300),
+            'search'     => $text($s['search'] ?? '', 120) ?: $name,
+            'alt_search' => $text($s['alt_search'] ?? '', 120),
+        ];
+    }
+    if (!$out) {
+        throw new AiException('AI-svaret innehöll inga förslag. Försök igen.');
+    }
+    q('INSERT INTO vin_buy (kind, request, result) VALUES (?, ?, ?)', [
+        $req['kind'],
+        json_encode($req, JSON_UNESCAPED_UNICODE),
+        json_encode(['summary' => $text($res['data']['summary'] ?? '', 1500), 'suggestions' => $out], JSON_UNESCAPED_UNICODE),
+    ]);
+    return (int)db()->lastInsertId();
+}

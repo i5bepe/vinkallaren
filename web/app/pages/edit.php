@@ -99,7 +99,7 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
   <?php if (!$w): ?>
   <div class="cols">
     <label>Antal flaskor <input type="number" name="count" value="1" min="1" max="60" inputmode="numeric"></label>
-    <label>Plats <input type="text" name="location" list="locations" maxlength="100" placeholder="Valfritt"></label>
+    <label>Plats <?php place_select('location', default_place()); ?></label>
   </div>
   <?php endif; ?>
   <label>Egna anteckningar <textarea name="notes" rows="3"><?= $val('notes') ?></textarea></label>
@@ -107,7 +107,6 @@ page_header($w ? 'Ändra vin' : 'Lägg till vin', $w ? 'cellar' : 'edit');
 
   <datalist id="countries"><?php foreach ($countries as $c): ?><option value="<?= e($c) ?>"><?php endforeach; ?></datalist>
   <datalist id="grapes"><?php foreach ($grapes as $g): ?><option value="<?= e($g) ?>"><?php endforeach; ?></datalist>
-  <datalist id="locations"><?php foreach (known_locations() as $l): ?><option value="<?= e($l) ?>"><?php endforeach; ?></datalist>
 </form>
 
 <?php if ($w): ?>

@@ -26,6 +26,19 @@ function post_date(string $key): string
     return ($d && $d->format('Y-m-d') === $v) ? $v : date('Y-m-d');
 }
 
+/** En plats ur listan över platser, eller null. Minns valet som förval till nästa gång. */
+function post_place(string $key): ?string
+{
+    $v = trim((string)($_POST[$key] ?? ''));
+    foreach (places() as $name) {
+        if ($name === $v) {
+            $_SESSION['last_place'] = $name;
+            return $name;
+        }
+    }
+    return null;
+}
+
 /** Utför en POST-åtgärd och returnerar adressen att gå vidare till. */
 function handle_action(string $action): string
 {
@@ -61,7 +74,7 @@ function handle_action(string $action): string
                 return '?';
             }
             $n = max(1, min(60, (int)($_POST['count'] ?? 1)));
-            add_bottles($wineId, $n, post_str('location', 100));
+            add_bottles($wineId, $n, post_place('location'));
             flash($n === 1 ? 'En flaska tillagd.' : "$n flaskor tillagda.");
             return '?p=wine&id=' . $wineId;
         }
@@ -69,6 +82,9 @@ function handle_action(string $action): string
         case 'bottles': {
             $wineId = (int)($_POST['wine_id'] ?? 0);
             $remove = array_map('intval', (array)($_POST['remove'] ?? []));
+            // "Alla flaskor" flyttar hela vinet på en gång och går före valen per flaska.
+            $all = (string)($_POST['all'] ?? '__keep');
+            $allPlace = $all !== '__keep' ? post_place('all') : null;
             foreach ((array)($_POST['loc'] ?? []) as $bottleId => $loc) {
                 $bottleId = (int)$bottleId;
                 if (in_array($bottleId, $remove, true)) {
@@ -76,8 +92,13 @@ function handle_action(string $action): string
                     continue;
                 }
                 $loc = trim((string)$loc);
+                if ($all !== '__keep') {
+                    $loc = $allPlace;
+                } elseif ($loc !== '' && !in_array($loc, places(), true)) {
+                    continue; // okänd plats: låt flaskan vara
+                }
                 q('UPDATE vin_bottles SET location = ? WHERE id = ? AND wine_id = ?', [
-                    $loc === '' ? null : mb_substr($loc, 0, 100), $bottleId, $wineId,
+                    $loc === '' ? null : $loc, $bottleId, $wineId,
                 ]);
             }
             flash('Flaskorna är uppdaterade.');
@@ -116,7 +137,7 @@ function handle_action(string $action): string
                 $marks = implode(', ', array_fill(0, count($f), '?'));
                 q("INSERT INTO vin_wines ($cols) VALUES ($marks)", array_values($f));
                 $id = (int)db()->lastInsertId();
-                add_bottles($id, max(1, min(60, (int)($_POST['count'] ?? 1))), post_str('location', 100));
+                add_bottles($id, max(1, min(60, (int)($_POST['count'] ?? 1))), post_place('location'));
                 if (!empty($_POST['scanned'])) {
                     q("UPDATE vin_wines SET window_source = 'AI' WHERE id = ?", [$id]);
                 }
@@ -169,6 +190,83 @@ function handle_action(string $action): string
                 flash($e->getMessage());
             }
             return '?p=wine&id=' . $wineId;
+        }
+
+        case 'place_add': {
+            $name = post_str('name', 100);
+            if ($name === null) {
+                return '?p=places';
+            }
+            if (q('SELECT 1 FROM vin_places WHERE name = ?', [$name])->fetch()) {
+                flash("Platsen $name finns redan.");
+            } else {
+                q('INSERT INTO vin_places (name) VALUES (?)', [$name]);
+                flash("Platsen $name är tillagd.");
+            }
+            return '?p=places';
+        }
+
+        case 'place_rename': {
+            $old = q('SELECT id, name FROM vin_places WHERE id = ?', [(int)($_POST['id'] ?? 0)])->fetch();
+            $name = post_str('name', 100);
+            if (!$old || $name === null || $name === $old['name']) {
+                return '?p=places';
+            }
+            $other = q('SELECT id FROM vin_places WHERE name = ? AND id <> ?', [$name, $old['id']])->fetch();
+            q('UPDATE vin_bottles SET location = ? WHERE location = ?', [$name, $old['name']]);
+            if ($other) { // namnet finns redan: slå ihop platserna
+                q('DELETE FROM vin_places WHERE id = ?', [$old['id']]);
+                flash("{$old['name']} är sammanslagen med $name.");
+            } else {
+                q('UPDATE vin_places SET name = ? WHERE id = ?', [$name, $old['id']]);
+                flash("{$old['name']} heter nu $name.");
+            }
+            return '?p=places';
+        }
+
+        case 'place_delete': {
+            $old = q('SELECT id, name FROM vin_places WHERE id = ?', [(int)($_POST['id'] ?? 0)])->fetch();
+            if ($old) {
+                q('UPDATE vin_bottles SET location = NULL WHERE location = ?', [$old['name']]);
+                q('DELETE FROM vin_places WHERE id = ?', [$old['id']]);
+                flash("Platsen {$old['name']} är borttagen. Flaskorna där står nu utan plats.");
+            }
+            return '?p=places';
+        }
+
+        case 'place_move': {
+            $to = post_place('to');
+            $from = trim((string)($_POST['from'] ?? ''));
+            if ($to === null) {
+                flash('Välj vilken plats flaskorna ska flyttas till.');
+                return '?p=places';
+            }
+            $n = $from === ''
+                ? q("UPDATE vin_bottles SET location = ? WHERE consumed_on IS NULL AND (location IS NULL OR location = '')", [$to])->rowCount()
+                : q('UPDATE vin_bottles SET location = ? WHERE consumed_on IS NULL AND location = ? AND location <> ?', [$to, $from, $to])->rowCount();
+            flash($n === 1 ? "En flaska flyttad till $to." : "$n flaskor flyttade till $to.");
+            return '?p=places';
+        }
+
+        case 'buy': {
+            $req = [
+                'kind'    => ($_POST['kind'] ?? '') === 'dinner' ? 'dinner' : 'store',
+                'text'    => post_str('text', 500),
+                'max_kr'  => max(0, min(100000, (int)($_POST['max_kr'] ?? 0))),
+                'guests'  => max(0, min(100, (int)($_POST['guests'] ?? 0))),
+                'horizon' => in_array($_POST['horizon'] ?? '', ['1-3', '3-5', '5-10'], true) ? $_POST['horizon'] : 'mixed',
+            ];
+            if ($req['kind'] === 'dinner' && $req['text'] === null) {
+                flash('Beskriv vad som ska serveras.');
+                return '?p=buy';
+            }
+            try {
+                return '?p=buy&id=' . ai_buy($req);
+            } catch (AiException $e) {
+                $_SESSION['buy_draft'] = $req;
+                flash($e->getMessage());
+                return '?p=buy';
+            }
         }
 
         case 'delete_wine': {

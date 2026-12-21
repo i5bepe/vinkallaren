@@ -42,6 +42,10 @@ JSON-läge. Byte av modell påverkar bara nya anrop; sparade profiler görs om m
   uppskattat drickfönster och pris). Bilden krymps i webbläsaren, skickas till modellen och sparas inte.
   Modellen måste kunna läsa bilder (kolumnen `bild` i `php bin/models.php`). Nya viner får en profil direkt när de sparas.
 - **Middag** – beskriv maten och få två–tre flaskor ur källaren. Varje fråga är ett AI-anrop och sparas i `vin_pairings`.
+- **Köp** – förslag på vad som är värt att köpa på Systembolaget, antingen att lagra 1–10 år (utgår från luckorna i källaren) eller till en planerad middag. AI:n ser inte Systembolagets aktuella sortiment, så varje förslag har en sökknapp dit. Sparas i `vin_buy`.
+- **Platser** (länk i sidfoten) – lägg upp ställ, hyllor och lådor en gång och välj sedan plats i en lista för varje flaska. Hela vinet eller alla flaskor utan plats kan flyttas på en gång.
+
+Tabellerna `vin_places` och `vin_buy` skapas automatiskt första gången man loggar in efter en uppdatering.
 
 ## Lägga upp hos one.com
 

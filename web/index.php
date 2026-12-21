@@ -31,12 +31,14 @@ if (!is_logged_in()) {
     exit;
 }
 
+ensure_schema();
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     check_csrf();
     redirect(handle_action((string)($_POST['action'] ?? '')));
 }
 
-$pages = ['cellar', 'pair', 'soon', 'history', 'wine', 'edit'];
+$pages = ['cellar', 'pair', 'buy', 'soon', 'history', 'wine', 'edit', 'places'];
 if (!in_array($page, $pages, true)) {
     $page = 'cellar';
 }

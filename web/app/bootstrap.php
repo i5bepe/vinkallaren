@@ -121,9 +121,50 @@ function sv_date(string $ymd): string
     return "$d {$m[$mo]} $y";
 }
 
-/** Alla platser som används, för förslag i formulär. */
-function known_locations(): array
+/**
+ * Skapar tabeller som tillkommit efter första installationen, så att en uppdatering
+ * inte kräver något manuellt steg i databasen. Körs en gång per inloggad session.
+ */
+function ensure_schema(): void
 {
-    return q("SELECT DISTINCT location FROM vin_bottles WHERE location IS NOT NULL AND location <> '' ORDER BY location")
-        ->fetchAll(PDO::FETCH_COLUMN);
+    if (($_SESSION['schema'] ?? 0) === 2) {
+        return;
+    }
+    try {
+        db()->exec("CREATE TABLE IF NOT EXISTS vin_places (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(100) NOT NULL UNIQUE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci");
+        db()->exec("CREATE TABLE IF NOT EXISTS vin_buy (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            kind VARCHAR(10) NOT NULL,
+            request TEXT NOT NULL,
+            result TEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci");
+        // Platser som redan står som fritext på flaskor blir valbara platser.
+        db()->exec("INSERT IGNORE INTO vin_places (name)
+            SELECT DISTINCT TRIM(location) FROM vin_bottles WHERE location IS NOT NULL AND TRIM(location) <> ''");
+        $_SESSION['schema'] = 2;
+    } catch (PDOException $e) {
+        error_log('Vinkällaren: kunde inte uppdatera databasen: ' . $e->getMessage());
+    }
+}
+
+/** Platserna i källaren, i namnordning. */
+function places(): array
+{
+    static $p;
+    return $p ??= q('SELECT name FROM vin_places ORDER BY name')->fetchAll(PDO::FETCH_COLUMN);
+}
+
+/** Platsen som är förvald för nya flaskor: den enda som finns, annars den senast använda. */
+function default_place(): ?string
+{
+    $p = places();
+    if (count($p) === 1) {
+        return $p[0];
+    }
+    $last = $_SESSION['last_place'] ?? null;
+    return in_array($last, $p, true) ? $last : null;
 }

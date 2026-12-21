@@ -66,3 +66,18 @@ CREATE TABLE IF NOT EXISTS vin_login_fails (
   at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_login_fails (at, client)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
+
+-- Platser i källaren (ställ, hylla, låda). vin_bottles.location håller platsens namn.
+CREATE TABLE IF NOT EXISTS vin_places (
+  id   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;
+
+-- Sparade inköpsförslag (kind: store = till källaren, dinner = till en middag).
+CREATE TABLE IF NOT EXISTS vin_buy (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kind       VARCHAR(10) NOT NULL,
+  request    TEXT NOT NULL,
+  result     TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_swedish_ci;

@@ -130,19 +130,23 @@ page_header($w['name'], 'cellar');
 
 <details class="card"<?= $inCellar ? '' : ' open' ?>>
   <summary>Flaskor och platser</summary>
-  <datalist id="locations">
-    <?php foreach (known_locations() as $loc): ?><option value="<?= e($loc) ?>"><?php endforeach; ?>
-  </datalist>
+  <?php if (!places()): ?>
+    <p class="hint">Lägg först upp dina platser, t.ex. ”Ställ 1” eller ”Låda 2”, under <a href="?p=places">Platser</a>. Sedan väljer du plats här.</p>
+  <?php endif; ?>
   <?php if ($inCellar): ?>
-  <form method="post" class="form">
+  <form method="post" class="form" id="bottles-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="bottles">
     <input type="hidden" name="wine_id" value="<?= $id ?>">
-    <p class="hint">Ange plats som du vill, t.ex. ”Ställ A, hylla 3” eller ”Låda 2”.</p>
+    <?php if (places() && count($inCellar) > 1): ?>
+      <label>Alla flaskor
+        <?php place_select('all', null, 'Välj per flaska nedan'); ?>
+      </label>
+    <?php endif; ?>
     <?php foreach ($inCellar as $n => $b): ?>
       <div class="bottle-row">
         <label>Flaska <?= $n + 1 ?>
-          <input type="text" name="loc[<?= (int)$b['id'] ?>]" value="<?= e($b['location']) ?>" list="locations" maxlength="100" placeholder="Plats">
+          <?php place_select('loc[' . (int)$b['id'] . ']', $b['location']); ?>
         </label>
         <label class="check"><input type="checkbox" name="remove[]" value="<?= (int)$b['id'] ?>"> Ta bort</label>
       </div>
@@ -155,9 +159,10 @@ page_header($w['name'], 'cellar');
     <input type="hidden" name="action" value="add_bottles">
     <input type="hidden" name="wine_id" value="<?= $id ?>">
     <label>Antal <input type="number" name="count" value="1" min="1" max="60" inputmode="numeric"></label>
-    <label>Plats <input type="text" name="location" list="locations" maxlength="100"></label>
+    <label>Plats <?php place_select('location', $inCellar ? $inCellar[0]['location'] : default_place()); ?></label>
     <button>Lägg till flaskor</button>
   </form>
+  <p class="hint"><a href="?p=places">Hantera platser</a></p>
 </details>
 
 <?php if ($drunk): ?>
@@ -172,6 +177,16 @@ page_header($w['name'], 'cellar');
 </section>
 <?php endif; ?>
 <script>
+// "Alla flaskor" ställer om varje flaskas val direkt, så att man ser vad som sparas.
+(function () {
+  const all = document.querySelector('#bottles-form select[name=all]');
+  if (!all) return;
+  const each = document.querySelectorAll('#bottles-form .bottle-row select');
+  all.addEventListener('change', () => {
+    if (all.value !== '__keep') each.forEach(s => { s.value = all.value; });
+  });
+  each.forEach(s => s.addEventListener('change', () => { all.value = '__keep'; }));
+})();
 document.querySelectorAll('form[data-busy]').forEach(f => f.addEventListener('submit', () => {
   const b = f.querySelector('button'); b.disabled = true; b.textContent = f.dataset.busy;
 }));

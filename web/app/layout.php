@@ -6,6 +6,7 @@ function page_header(string $title, string $active = ''): void
     $nav = [
         'cellar'  => ['Källare',     '?'],
         'pair'    => ['Middag',      '?p=pair'],
+        'buy'     => ['Köp',         '?p=buy'],
         'soon'    => ['Drick snart', '?p=soon'],
         'history' => ['Historik',    '?p=history'],
         'edit'    => ['Lägg till',   '?p=edit'],
@@ -47,9 +48,12 @@ function page_footer(): void
 {
     ?>
 </main>
-<?php if (login_required() && !empty($_SESSION['auth'])): ?>
+<?php if (is_logged_in()): ?>
 <footer class="foot">
+  <a href="?p=places">Platser</a>
+  <?php if (login_required() && !empty($_SESSION['auth'])): ?>
   <form method="post" action="?p=logout"><?= csrf_field() ?><button class="link">Logga ut</button></form>
+  <?php endif; ?>
 </footer>
 <?php endif; ?>
 </body>
@@ -92,4 +96,26 @@ function wine_row(array $w, string $extra = ''): void
     </span>
   </a>
 <?php
+}
+
+/**
+ * Rullista med platserna. Med $keep finns ett första val som betyder "ändra inte".
+ * En plats som står på flaskan men inte längre finns i listan visas ändå, så att inget tappas tyst.
+ */
+function place_select(string $name, ?string $current, ?string $keep = null): void
+{
+    $current = (string)$current;
+    $opts = places();
+    if ($current !== '' && !in_array($current, $opts, true)) {
+        $opts[] = $current;
+    }
+    echo '<select name="' . e($name) . '">';
+    if ($keep !== null) {
+        echo '<option value="__keep">' . e($keep) . '</option>';
+    }
+    echo '<option value="">Ingen plats</option>';
+    foreach ($opts as $o) {
+        echo '<option value="' . e($o) . '"' . ($keep === null && $o === $current ? ' selected' : '') . '>' . e($o) . '</option>';
+    }
+    echo '</select>';
 }
